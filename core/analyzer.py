@@ -15,6 +15,70 @@ MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 MAX_RETRIES = 4
 
+ANALYSIS_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "api_name": {"type": "STRING"},
+        "base_url": {"type": "STRING"},
+        "authentication": {
+            "type": "OBJECT",
+            "properties": {
+                "methods": {
+                    "type": "ARRAY",
+                    "items": {"type": "STRING"}
+                },
+                "details": {"type": "STRING"},
+                "header_format": {"type": "STRING"}
+            },
+            "required": ["methods", "details", "header_format"]
+        },
+        "pagination": {
+            "type": "OBJECT",
+            "properties": {
+                "style": {"type": "STRING"},
+                "details": {"type": "STRING"}
+            },
+            "required": ["style", "details"]
+        },
+        "rate_limits": {"type": "STRING"},
+        "endpoints": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "method": {"type": "STRING"},
+                    "path": {"type": "STRING"},
+                    "description": {"type": "STRING"},
+                    "parameters": {
+                        "type": "ARRAY",
+                        "items": {"type": "STRING"}
+                    },
+                    "response_fields": {
+                        "type": "ARRAY",
+                        "items": {"type": "STRING"}
+                    },
+                    "relevant_to_requirements": {"type": "BOOLEAN"}
+                },
+                "required": [
+                    "method", "path", "description",
+                    "parameters", "response_fields",
+                    "relevant_to_requirements"
+                ]
+            }
+        },
+        "unverified_items": {
+            "type": "ARRAY",
+            "items": {"type": "STRING"}
+        }
+    },
+    "required": [
+        "api_name", "base_url", "authentication",
+        "pagination", "rate_limits", "endpoints",
+        "unverified_items"
+    ]
+}
+
+
 ANALYSIS_PROMPT = """You are an API documentation analyst.
 
 Read the documentation and return ONLY valid JSON.
@@ -24,33 +88,6 @@ STRICT RULES:
 - NEVER invent endpoints, parameters, scopes or authentication methods.
 - If information is missing, use "NOT_FOUND_IN_DOCS".
 - Add uncertain or missing information to unverified_items.
-
-JSON shape:
-{{
-  "api_name": "string",
-  "base_url": "string",
-  "authentication": {{
-    "methods": [],
-    "details": "string",
-    "header_format": "string"
-  }},
-  "pagination": {{
-    "style": "string",
-    "details": "string"
-  }},
-  "rate_limits": "string",
-  "endpoints": [
-    {{
-      "method": "GET",
-      "path": "/example",
-      "description": "string",
-      "parameters": [],
-      "response_fields": [],
-      "relevant_to_requirements": true
-    }}
-  ],
-  "unverified_items": []
-}}
 
 USER REQUIREMENTS:
 {requirements}
@@ -100,8 +137,9 @@ def analyze_docs(docs_text: str, requirements: str) -> dict:
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
+                    response_json_schema=ANALYSIS_SCHEMA,
                     temperature=0.1,
-                ),
+              ),
             )
 
             break
