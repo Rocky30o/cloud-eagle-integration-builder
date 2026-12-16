@@ -1,0 +1,151 @@
+{
+  "api_name": "Calendly API",
+  "base_url": "https://api.calendly.com",
+  "authentication": {
+    "methods": [
+      "OAuth 2.0",
+      "Personal Access Token"
+    ],
+    "details": "Authentication uses a Bearer token provided in the Authorization header.",
+    "header_format": "Authorization: Bearer <token>"
+  },
+  "pagination": {
+    "style": "keyset-based",
+    "details": "Also referred to as cursor-based pagination. Endpoints returning a collection include a pagination object with next_page, previous_page, next_page_token, and previous_page_token."
+  },
+  "rate_limits": "Paid Plans: 500 requests per user per minute. Free Plan: 50 requests per user per minute. Exceeding limits returns HTTP/2 429 Too Many Requests.",
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/organizations/:uuid",
+      "description": "Returns the details of a specified Organization.",
+      "parameters": [
+        {
+          "name": "uuid",
+          "in": "path",
+          "required": true,
+          "type": "string",
+          "description": "The organization's unique identifier"
+        }
+      ],
+      "response_fields": [
+        "resource",
+        "resource.uri",
+        "resource.kind",
+        "resource.plan",
+        "resource.stage",
+        "resource.created_at",
+        "resource.updated_at",
+        "resource.name"
+      ],
+      "relevant_to_requirements": true
+    },
+    {
+      "method": "GET",
+      "path": "/organization_memberships/:uuid",
+      "description": "Returns information about a user\u2019s Organization Membership",
+      "parameters": [
+        {
+          "name": "uuid",
+          "in": "path",
+          "required": true,
+          "type": "string",
+          "description": "The organization membership's unique identifier"
+        }
+      ],
+      "response_fields": [
+        "resource",
+        "resource.uri",
+        "resource.role",
+        "resource.user",
+        "resource.organization",
+        "resource.updated_at",
+        "resource.created_at"
+      ],
+      "relevant_to_requirements": true
+    },
+    {
+      "method": "GET",
+      "path": "/scheduled_events",
+      "description": "Returns a list of Events.",
+      "parameters": [
+        {
+          "name": "user",
+          "in": "query",
+          "required": false,
+          "type": "string",
+          "description": "Return events that are scheduled with the user associated with this URI"
+        },
+        {
+          "name": "organization",
+          "in": "query",
+          "required": false,
+          "type": "string",
+          "description": "Return events that are scheduled with the organization associated with this URI"
+        },
+        {
+          "name": "invitee_email",
+          "in": "query",
+          "required": false,
+          "type": "string",
+          "description": "Return events that are scheduled with the invitee associated with this email address"
+        },
+        {
+          "name": "status",
+          "in": "query",
+          "required": false,
+          "type": "string",
+          "description": "Whether the scheduled event is active or canceled"
+        },
+        {
+          "name": "sort",
+          "in": "query",
+          "required": false,
+          "type": "string",
+          "description": "Order results by the specified field and direction"
+        },
+        {
+          "name": "min_start_time",
+          "in": "query",
+          "required": false,
+          "type": "string",
+          "description": "Include events with start times after this time"
+        },
+        {
+          "name": "max_start_time",
+          "in": "query",
+          "required": false,
+          "type": "string",
+          "description": "Include events with start times prior to this time"
+        },
+        {
+          "name": "page_token",
+          "in": "query",
+          "required": false,
+          "type": "string",
+          "description": "The token to pass to get the next or previous portion of the collection"
+        },
+        {
+          "name": "count",
+          "in": "query",
+          "required": false,
+          "type": "integer",
+          "description": "The number of rows to return (1-100)"
+        },
+        {
+          "name": "group",
+          "in": "query",
+          "required": false,
+          "type": "string",
+          "description": "Return events that are scheduled with the group associated with this URI"
+        }
+      ],
+      "response_fields": [
+        "collection",
+        "pagination"
+      ],
+      "relevant_to_requirements": true
+    }
+  ],
+  "unverified_items": []
+}

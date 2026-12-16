@@ -1,0 +1,10 @@
+{
+  "file": "generated\\calendly_integration.py",
+  "syntax": "PASSED",
+  "security": "PASSED",
+  "dependencies": "PASSED",
+  "passed": true,
+  "details": [
+    "Validation-only sandbox: generated code was not executed."
+  ]
+}

@@ -1,0 +1,535 @@
+Rate Limits
+
+Connect Cursor to these docs
+
+Understanding Calendly API rate limits and best practices
+Calendly’s API uses user-based rate limiting to ensure service quality, system stability, and fair usage across customers.
+
+Current Rate Limits
+Billing Tier	Rate Limit
+Paid Plans	500 requests per user per minute
+Free Plan	50 requests per user per minute
+These limits apply to both direct API calls and calls made through third-party integrations.
+Rate limits are enforced per user.
+Only 8 OAuth tokens per user can be requested within a span of 1 minute.
+Endpoint Specific Rate Limits
+Endpoint	Billing Tier	Rate Limit
+Create Event Invitee	Free	5 requests per user per day
+Create Event Invitee	Trial	5 requests per user per day
+Create Event Invitee	Paid, Non-Enterprise	10 requests per user per minute
+Create Event Invitee	Paid, Non-Enterprise	50 requests per user per hour
+Create Event Invitee	Paid, Non-Enterprise	100 requests per user per day
+Create Event Invitee	Enterprise	500 requests per user per minute
+Delete Contact	Plans with the Contacts API	20 requests per user per minute
+The Delete Contact limit counts all Contact deletes for the user, from the API and from the Calendly app.
+
+Behavior When Rate Limits Are Exceeded
+If you exceed your allowed rate limit, the Calendly API will respond with:
+
+HTTP/2 429 Too Many Requests
+Date: Wed, 10 Jan 2024 12:00:00 GMT
+Content-Type: application/json
+X-RateLimit-Limit: {your limit}
+X-RateLimit-Remaining: 0
+X-RateLimit-Reset: 60
+
+
+All responses include the following headers:
+
+Header	Description
+X-RateLimit-Limit	Your rate limit ceiling
+X-RateLimit-Remaining	Number of requests left in the current window
+X-RateLimit-Reset	Number of seconds until the limit resets (typically 60 seconds)
+The X-RateLimit-* headers show your general rate limit. They do not show the Delete Contact limit. A 429 response from the Delete Contact limit can include a Retry-After header. Its value is the number of seconds to wait. When the header is present, use it and not X-RateLimit-Reset.
+
+Best Practices
+Use the X-RateLimit-Remaining and X-RateLimit-Reset headers to monitor and manage your API usage.
+If you receive a 429 response, wait until the X-RateLimit-Reset time has elapsed before retrying.
+Implement exponential backoff or retry-after logic to gracefully handle retries.
+
+Introduction
+
+Connect Cursor to these docs
+
+Welcome to the Calendly Developer Documentation Portal. Use our APIs to integrate Scheduling, Contacts, and Notetaker (meeting recaps) data with your product.
+
+REST API (v2)
+Programmatically book meetings and read and write Scheduling, Contacts, and Notetaker data.
+
+We’ve created a working example highlighting various Scheduling use cases to help get you on your way. Check out Buzzword CRM’s GitHub repository for a working demo.
+
+Webhooks
+Subscribe to Scheduling, Contacts, and Notetaker events and get real-time notifications the moment they happen. To set up, verify, and test a webhook, see the Webhooks guide.
+
+Embeds
+Add a Calendly scheduling page to your site or app with a snippet of HTML. Choose inline, popup, or button styles.
+
+API Conventions
+
+Connect Cursor to these docs
+
+Standard conventions for working with the Calendly API
+The Calendly API allows our users to create their own custom features by providing them programmatic access to their Calendly data and functionality. In order to give our users a best-in-class experience when using our API, we have developed this API with standard and consistent conventions in mind. We’ve created well-defined conventions to make integrations against our API an intuitive and simple experience for our users.
+
+Resource Reference by Uniform Resource Identifier (URI)
+Instead of referencing unique resources by an ID, which can be common in some RESTful APIs, we’ve decided that a more uniform approach to identifying a resource is to use a Uniform Resource Identifier (URI).
+
+Requests
+For requests, this means that when a parameter is a resource reference, it has to be a URI. For example, when calling GET /organization_memberships, we pass the URI of a user to filter results by that user:
+
+// GET /organization_memberships?user=https://api.calendly.com/users/ABC123XYZ789
+{
+  "collection": [...],
+  "pagination": {...}
+}
+
+
+Responses
+When calling one of our API endpoints, you may notice that within the response data, any attribute referring to another resource has a URI value. For example, when calling GET /event_types, you may notice that owner has a URI value:
+
+// GET /event_types
+{
+  "collection": [
+    {
+      "profile": {
+        "name": "John Doe",
+        "owner": "https://api.calendly.com/users/ABC123XYZ789",
+        "type": "User"
+      },
+      ...
+    }
+  ],
+  ...
+}
+
+
+Since owner is a separate resource, we reference it through a URI. If the user wishes to access more data for the owner, a request to the provided URI can be made:
+
+// GET /users/ABC123XYZ789
+{
+  "resource": {
+    "avatar_url": null,
+    "created_at": "2020-04-20T20:44:29.052644Z",
+    "email": "john.doe@fakeaddress.com",
+    "name": "John Doe",
+    "scheduling_url": "https://www.calendly.com/john-doe",
+    "slug": "john-doe",
+    "timezone": "America/New_York",
+    "updated_at": "2020-09-08T19:11:15.831274Z",
+    "uri": "https://api.calendly.com/users/ABC123XYZ789"
+  }
+}
+
+
+Keyset-based Pagination
+Also referred to as “cursor-based pagination”, this approach is how we handle pagination for all of our endpoints that can return a collection of multiple resources. Unlike offset-limit pagination, this approach allows us to provide accurate data to our users, despite resources possibly being added/removed to the collection on subsequent page retrievals.
+
+When calling an endpoint that returns a collection of multiple resources, you will notice a pagination object in your response body. Inside of the pagination object is a next_page attribute. If there are more resources than what has been returned, the next_page attribute will contain the URL to the next page of resources; otherwise, next_page will be null:
+
+// GET /scheduled_events (has another page of resources)
+{
+  "collection": [...],
+  "pagination": {
+    "count": 20,
+    "next_page": "https://api.calendly.com/scheduled_events?count=5&page_token=nODUpzeh8eNPGLrNaBoMK1HijZiO6H1t&user=https%3A%2F%2Fapi.calendly.com%2Fusers%2FAFEHBEDFE6WUE2R7"
+  }
+}
+// GET /scheduled_events (has no more pages of resources)
+{
+  "collection": [...],
+  "pagination": {
+    "count": 10,
+    "next_page": null
+  }
+}
+
+
+This makes it convenient for our users to retrieve the next page of data for a large collection of resources.
+
+Deterministic Irrespective of Requester
+Our API will always return data based on the request being made and never based on the requester making the data. For example, if the user requesting the data has an “admin” role, the data will be exactly the same as if the requesting user had a “user” role. This approach helps ensure that our users never become confused around the data being requested and the requester of the data. The response will be based solely on the request.
+
+As a result of this approach, our API users will always need to be very explicit about what data they are requesting. Our API users will never get responses based on the requester of the data.
+
+For example, despite whether my role is “admin” or “user”, when making a request to /event_types, the response will also be based on the actual request made:
+
+Admin Role
+User Role
+// GET /event_types?user=<user_a>
+{
+  "collection": [
+    { "uri": "https://api.calendly.com/event_types/A", ... },
+    { "uri": "https://api.calendly.com/event_types/B", ... },
+    { "uri": "https://api.calendly.com/event_types/C", ... }
+  ],
+  ...
+}
+
+
+Permission
+This does not mean, however, that all users will have the same level of access to the data. For example, if the requester has the role of “admin”, they may be able to request the organization’s webhooks successfully:
+
+// Current User Role: "admin"
+// GET /webhook_subscriptions?scope=organization&organization=<org_a>
+Status: 200 OK
+
+
+…while a requester with the role of “user” may not have access when making the same request:
+
+// Current User Role: "user"
+// GET /webhook_subscriptions?scope=organization&organization=<org_a>
+Status: 403 Permission Denied
+
+Get Organization
+
+Connect Cursor to these docs
+
+GET
+https://api.calendly.com/organizations/:uuid
+GET
+/organizations/:uuid
+
+TypeScript
+
+
+import { CalendlyClient } from "calendly";
+async function main() {
+    const client = new CalendlyClient({
+        token: "YOUR_TOKEN_HERE",
+    });
+    await client.organizations.getOrganization({
+        uuid: "AAAAAAAAAAAAAAAA",
+    });
+}
+main();
+Try it
+
+200
+Retrieved
+
+
+{
+  "resource": {
+    "uri": "https://api.calendly.com/organizations/AAAAAAAAAAAAAAAA",
+    "kind": "multiple",
+    "plan": "professional",
+    "stage": "paid",
+    "created_at": "2019-01-02T03:04:05.678123Z",
+    "updated_at": "2019-08-07T06:05:04.321123Z",
+    "name": "Sales Team"
+  }
+}
+Returns the details of a specified Organization.
+
+Required scopes
+organizations:read
+
+Authentication
+Authorization
+Bearer
+OAuth 2.0
+OR
+Authorization
+Bearer
+Personal Access Token
+Path parameters
+uuid
+string
+Required
+The organization's unique identifier
+Response
+OK
+resource
+object
+Organization object
+
+Show 7 properties
+Errors
+400
+Bad Request Error
+401
+Unauthorized Error
+403
+Forbidden Error
+404
+Not Found Error
+500
+Internal Server Error
+
+Get Organization Membership
+
+Connect Cursor to these docs
+
+GET
+https://api.calendly.com/organization_memberships/:uuid
+GET
+/organization_memberships/:uuid
+
+TypeScript
+
+
+import { CalendlyClient } from "calendly";
+async function main() {
+    const client = new CalendlyClient({
+        token: "YOUR_TOKEN_HERE",
+    });
+    await client.organizations.getOrganizationMembership({
+        uuid: "AAAAAAAAAAAAAAAA",
+    });
+}
+main();
+Try it
+
+200
+Organization Membership
+
+
+
+{
+  "resource": {
+    "uri": "https://api.calendly.com/organization_memberships/AAAAAAAAAAAAAAAA",
+    "role": "admin",
+    "user": {
+      "uri": "https://api.calendly.com/users/AAAAAAAAAAAAAAAA",
+      "name": "John Doe",
+      "slug": "acmesales",
+      "email": "test@example.com",
+      "scheduling_url": "https://calendly.com/acmesales",
+      "timezone": "America/New York",
+      "avatar_url": "https://01234567890.cloudfront.net/uploads/user/avatar/0123456/a1b2c3d4.png",
+      "locale": "en",
+      "created_at": "2019-01-02T03:04:05.678123Z",
+      "updated_at": "2019-08-07T06:05:04.321123Z",
+      "time_notation": "12h"
+    },
+    "organization": "https://api.calendly.com/organizations/AAAAAAAAAAAAAAAA",
+    "updated_at": "2019-08-07T06:05:04.321123Z",
+    "created_at": "2019-01-02T03:04:05.678123Z"
+  }
+}
+Returns information about a user’s Organization Membership
+
+Required scopes
+organizations:read
+
+Authentication
+Authorization
+Bearer
+OAuth 2.0
+OR
+Authorization
+Bearer
+Personal Access Token
+Path parameters
+uuid
+string
+Required
+The organization membership's unique identifier
+Response
+OK
+resource
+object
+
+Show 6 properties
+Errors
+400
+Bad Request Error
+401
+Unauthorized Error
+403
+Forbidden Error
+404
+Not Found Error
+500
+Internal Server Error
+
+List Events
+
+Connect Cursor to these docs
+
+GET
+https://api.calendly.com/scheduled_events
+GET
+/scheduled_events
+
+TypeScript
+
+
+import { CalendlyClient } from "calendly";
+async function main() {
+    const client = new CalendlyClient({
+        token: "YOUR_TOKEN_HERE",
+    });
+    await client.scheduledEvents.listScheduledEvents({
+        group: "https://api.calendly.com/groups/AAAAAAAAAAAAAAAA",
+        invitee_email: "alice@example.com",
+        max_start_time: "2020-01-02T12:30:00.000000Z",
+        min_start_time: "2020-01-02T12:30:00.000000Z",
+        organization: "https://api.calendly.com/organizations/AAAAAAAAAAAAAAAA",
+        sort: "start_time:asc",
+        user: "https://api.calendly.com/users/AAAAAAAAAAAAAAAA",
+    });
+}
+main();
+Try it
+
+200
+Scheduled events
+
+
+
+{
+  "collection": [
+    {
+      "uri": "https://api.calendly.com/scheduled_events/AAAAAAAAAAAAAAAA",
+      "name": "15 Minute Meeting",
+      "status": "active",
+      "start_time": "2019-08-24T14:15:22.123456Z",
+      "end_time": "2019-08-24T14:15:22.123456Z",
+      "event_type": "https://api.calendly.com/event_types/AAAAAAAAAAAAAAAA",
+      "location": {
+        "additional_info": "Please check in at the main lobby.",
+        "location": "Calendly Office",
+        "type": "physical"
+      },
+      "invitees_counter": {
+        "total": 0,
+        "active": 0,
+        "limit": 0
+      },
+      "created_at": "2019-01-02T03:04:05.092125Z",
+      "updated_at": "2019-01-02T03:04:05.092125Z",
+      "event_memberships": [
+        {
+          "user": "https://api.calendly.com/users/AAAAAAAAAAAAAAAA",
+          "user_email": "user@example.com",
+          "user_name": "John Smith",
+          "buffered_end_time": "2019-08-24T14:15:22.123456Z",
+          "buffered_start_time": "2019-08-24T14:15:22.123456Z"
+        }
+      ],
+      "event_guests": [
+        {
+          "email": "user@example.com",
+          "created_at": "2022-04-21T17:10:48.484945Z",
+          "updated_at": "2022-04-21T17:11:01.758636Z"
+        }
+      ],
+      "calendar_event": {
+        "kind": "google",
+        "external_id": "8suu9k3hj00mni03ss12ba0ce0"
+      },
+      "meeting_notes_plain": "Internal meeting notes",
+      "meeting_notes_html": "<p>Internal meeting notes</p>"
+    }
+  ],
+  "pagination": {
+    "count": 20,
+    "next_page": "https://api.calendly.com/scheduled_events?count=1&page_token=sNjq4TvMDfUHEl7zHRR0k0E1PCEJWvdi",
+    "previous_page": "https://api.calendly.com/scheduled_events?count=1&page_token=VJs2rfDYeY8ahZpq0QI1O114LJkNjd7H",
+    "next_page_token": "sNjq4TvMDfUHEl7zHRR0k0E1PCEJWvdi",
+    "previous_page_token": "VJs2rfDYeY8ahZpq0QI1O114LJkNjd7H"
+  }
+}
+Returns a list of Events.
+
+Pass organization parameter to return events for that organization (requires admin/owner privilege)
+Pass user parameter to return events for a specific User
+Pass group parameter to return events for a specific Group (requires organization admin/owner or group admin privilege)
+NOTES:
+
+If you are the admin/owner of the organization, you can use both organization and user to get a list of events for a specific user within your organization.
+
+If you are the admin/owner of the organization, you can use both organization and group to get a list of events for a specific group within your organization.
+
+user can only be used alone when requesting your own personal events. This will return your events within any organization that you are currently in or were a part of in the past.
+
+Required scopes
+scheduled_events:read
+
+Authentication
+Authorization
+Bearer
+OAuth 2.0
+OR
+Authorization
+Bearer
+Personal Access Token
+Query parameters
+user
+string
+Optional
+format: "uri"
+Return events that are scheduled with the user associated with this URI
+organization
+string
+Optional
+format: "uri"
+Return events that are scheduled with the organization associated with this URI
+invitee_email
+string
+Optional
+format: "email"
+Return events that are scheduled with the invitee associated with this email address
+status
+enum
+Optional
+Whether the scheduled event is active or canceled
+
+Allowed values:
+active
+canceled
+sort
+string
+Optional
+Order results by the specified field and direction. Accepts comma-separated list of {field}:{direction} values. Supported fields are: start_time. Sort direction is specified as: asc, desc.
+
+min_start_time
+string
+Optional
+format: "date-time"
+Include events with start times after this time (sample time format: “2020-01-02T03:04:05.678123Z”). This time should use the UTC timezone.
+
+max_start_time
+string
+Optional
+format: "date-time"
+Include events with start times prior to this time (sample time format: “2020-01-02T03:04:05.678123Z”). This time should use the UTC timezone.
+
+page_token
+string
+Optional
+The token to pass to get the next or previous portion of the collection
+count
+integer
+Optional
+1-100
+Defaults to 20
+The number of rows to return
+group
+string
+Optional
+format: "uri"
+Return events that are scheduled with the group associated with this URI
+Response
+OK
+collection
+list of objects
+The set of scheduled events matching the criteria
+
+Show 16 properties
+pagination
+object
+
+Show 5 properties
+Errors
+400
+Bad Request Error
+401
+Unauthorized Error
+403
+Forbidden Error
+404
+Not Found Error
+500
+Internal Server Error
