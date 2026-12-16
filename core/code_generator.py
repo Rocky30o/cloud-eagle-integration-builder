@@ -1,5 +1,5 @@
 
-"""Generate Python integration code from analysed API documentation."""
+"""Generate and validate Python integration code using Gemini."""
 
 import ast
 import json
@@ -18,6 +18,7 @@ load_dotenv()
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 MAX_RETRIES = 4
 BASE_WAIT = 2
+MAX_SYNTAX_REPAIRS = 1
 
 RETRYABLE_STATUS_CODES = (429, 500, 502, 503, 504)
 
@@ -71,7 +72,7 @@ def _get_client():
 
     api_key = os.getenv("GEMINI_API_KEY")
 
-    # Support Streamlit Cloud Secrets as well as environment variables.
+    # Support Streamlit Cloud Secrets and local environment variables.
     if not api_key:
         try:
             import streamlit as st
@@ -89,17 +90,14 @@ def _get_client():
 
 
 def _clean_code(raw_code: str) -> str:
-    """Remove optional Markdown fences from generated Python code."""
+    """Remove optional Markdown fences from generated code."""
 
     raw_code = (raw_code or "").strip()
 
     if raw_code.startswith("```"):
         lines = raw_code.splitlines()
-
-        # Remove opening fence, including ```python.
         lines = lines[1:]
 
-        # Remove closing fence.
         if lines and lines[-1].strip() == "```":
             lines = lines[:-1]
 
@@ -109,9 +107,9 @@ def _clean_code(raw_code: str) -> str:
 
 
 def _validate_code(code: str) -> None:
-    """Perform basic structural and syntax validation."""
+    """Check that generated output looks like valid Python."""
 
-    if not code:
+    if not code or not code.strip():
         raise ValueError("No Python code was generated.")
 
     if not re.search(
@@ -131,11 +129,102 @@ def _validate_code(code: str) -> None:
         ) from error
 
 
+def _generate_with_retries(client, prompt: str):
+    """Call Gemini and retry temporary API failures."""
+
+    for attempt in range(MAX_RETRIES):
+        try:
+            response = client.models.generate_content(
+                model=MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0.1
+                )
+            )
+
+            if not response or not response.text:
+                raise RuntimeError(
+                    "Gemini returned an empty response."
+                )
+
+            return response
+
+        except errors.APIError as error:
+            status = getattr(error, "code", None)
+
+            try:
+                status = int(status)
+            except (TypeError, ValueError):
+                status = None
+
+            if status not in RETRYABLE_STATUS_CODES:
+                raise RuntimeError(
+                    f"Gemini API failed. Status: {status}. "
+                    f"Details: {error}"
+                ) from error
+
+            if attempt == MAX_RETRIES - 1:
+                raise RuntimeError(
+                    f"Gemini remained unavailable after "
+                    f"{MAX_RETRIES} attempts. "
+                    f"Status: {status}. Details: {error}"
+                ) from error
+
+            wait = BASE_WAIT * (2 ** attempt)
+            wait += random.uniform(0, 1)
+
+            print(
+                f"Gemini temporarily unavailable. "
+                f"Retrying in {wait:.1f} seconds..."
+            )
+
+            time.sleep(wait)
+
+    raise RuntimeError("Gemini request failed.")
+
+
+def _repair_code(client, code: str, syntax_error: str) -> str:
+    """Ask Gemini to repair Python syntax without changing API logic."""
+
+    repair_prompt = f"""
+You are a Python syntax repair assistant.
+
+The following generated Python code has a syntax error.
+
+SYNTAX ERROR:
+{syntax_error}
+
+ORIGINAL PYTHON CODE:
+{code}
+
+TASK:
+1. Fix the Python syntax and indentation errors.
+2. Preserve the existing API integration logic.
+3. Do not invent API endpoints or parameters.
+4. Do not remove required functionality.
+5. Keep environment-variable-based authentication.
+6. Do not add real credentials.
+7. Do not execute the code or make API requests.
+
+Return ONLY the complete corrected Python source code.
+Do not use Markdown code fences.
+"""
+
+    response = _generate_with_retries(client, repair_prompt)
+
+    repaired_code = _clean_code(response.text or "")
+
+    if not repaired_code:
+        raise ValueError("Gemini returned empty repaired code.")
+
+    return repaired_code
+
+
 def generate_integration(
     analysis: dict,
     requirements: str
 ) -> str:
-    """Generate Python integration code from API analysis."""
+    """Generate, validate and repair Python integration code."""
 
     if not isinstance(analysis, dict):
         raise ValueError("Analysis must be a JSON dictionary.")
@@ -153,68 +242,34 @@ def generate_integration(
         analysis=json.dumps(analysis, indent=2)
     )
 
-    response = None
+    response = _generate_with_retries(client, prompt)
 
-    # Retry temporary Gemini API failures.
-    for attempt in range(MAX_RETRIES):
+    code = _clean_code(response.text or "")
 
-        try:
-            response = client.models.generate_content(
-                model=MODEL,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    temperature=0.1
-                )
-            )
+    if not code:
+        raise ValueError("Gemini returned empty generated code.")
 
-            break
+    # First validation attempt.
+    try:
+        _validate_code(code)
 
-        except errors.APIError as error:
-
-            status = getattr(error, "code", None)
-
-            try:
-                status = int(status)
-            except (TypeError, ValueError):
-                status = None
-
-            if status not in RETRYABLE_STATUS_CODES:
-                raise RuntimeError(
-                    f"Gemini code generation failed: {error}"
-                ) from error
-
-            if attempt == MAX_RETRIES - 1:
-                raise RuntimeError(
-                    f"Gemini remained unavailable after "
-                    f"{MAX_RETRIES} attempts. "
-                    f"Status: {status}. Details: {error}"
-                ) from error
-
-            wait = BASE_WAIT * (2 ** attempt)
-            wait += random.uniform(0, 1)
-
-            print(
-                f"Gemini temporarily unavailable "
-                f"(HTTP {status}). "
-                f"Retrying in {wait:.1f} seconds..."
-            )
-
-            time.sleep(wait)
-
-    if response is None:
-        raise RuntimeError("Gemini did not return a response.")
-
-    raw_code = response.text or ""
-
-    if not raw_code.strip():
-        raise RuntimeError(
-            "Gemini returned an empty response. "
-            "The response may have been blocked or incomplete."
+    except ValueError as original_error:
+        print(
+            "Generated code failed syntax validation. "
+            "Attempting one automatic repair..."
         )
 
-    code = _clean_code(raw_code)
+        if MAX_SYNTAX_REPAIRS < 1:
+            raise original_error
 
-    _validate_code(code)
+        # Repair the code once, then validate it again.
+        code = _repair_code(
+            client,
+            code,
+            str(original_error)
+        )
+
+        _validate_code(code)
 
     return code
 
@@ -223,12 +278,11 @@ def save_integration(
     code: str,
     output_path: str = "generated/calendly_integration.py"
 ) -> str:
-    """Save generated integration code to a Python file."""
+    """Validate and save generated integration code."""
 
     if not code or not code.strip():
         raise ValueError("Cannot save empty integration code.")
 
-    # Validate syntax before saving.
     _validate_code(code)
 
     destination = Path(output_path)
